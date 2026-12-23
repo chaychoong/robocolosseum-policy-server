@@ -219,6 +219,18 @@ def test_molmo_load_and_real_predict_entry_use_deployed_precision(monkeypatch, t
     assert result['actions'].shape == (3, dim)
 
 
+def test_molmo_unnormalizes_actions_in_float32(caplog):
+    seen = []
+    action = SimpleNamespace(float=lambda: "float32 action")
+    stats = SimpleNamespace(unnormalize_action=lambda value, tag: seen.append((value, tag)) or "degrees")
+    loading._unnormalize_molmo_in_float32(SimpleNamespace(_get_robot_stats=lambda: stats))
+    assert stats.unnormalize_action(action, "so100_so101_molmoact2") == "degrees"
+    assert seen == [("float32 action", "so100_so101_molmoact2")]
+    assert not caplog.records
+    loading._unnormalize_molmo_in_float32(SimpleNamespace())
+    assert "_get_robot_stats" in caplog.text
+
+
 def test_groot_loader_keeps_deployed_embodiment_and_local_processor(monkeypatch, tmp_path):
     calls = {}
     processing = module(monkeypatch, 'gr00t.model.gr00t_n1d7.processing_gr00t_n1d7')

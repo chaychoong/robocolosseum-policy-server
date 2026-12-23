@@ -5,12 +5,14 @@ All checkpoint/tokenizer/statistics paths are provided by the operator.
 """
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 import numpy as np
 
 from .pi05_contract import load_quantile_stats, prepare_droid_request, droid_actions_from_lerobot
 
+log = logging.getLogger(__name__)
 
 # Native BF16 fixes in MolmoAct2-BimanualYAM revision 8dcbed66f2380e4393189c303ea72488eb9e63c2.
 # Match complete known blocks, not a dtype keyword elsewhere in the source.
@@ -70,6 +72,23 @@ def patch_molmo_bf16(checkpoint):
         source.write_text(updated, encoding="utf-8")
 
 
+
+def _unnormalize_molmo_in_float32(model):
+    """Return MolmoAct2 actions in float32 even when the weights run in bfloat16.
+
+    The checkpoint code computes physical units in float32, then casts them back
+    to the dtype of its input. bfloat16 keeps 8 significant bits, so a joint
+    angle in degrees moves in steps of 0.5 above 64 and 1 above 128.
+    """
+    get_stats = getattr(model, "_get_robot_stats", None)
+    if get_stats is None:
+        log.warning("Molmo model source has no _get_robot_stats; actions keep the dtype of the weights")
+        return
+    stats = get_stats()  # cached on the model, so predict_action uses this object
+    unnormalize = stats.unnormalize_action
+    stats.unnormalize_action = lambda action, norm_tag: unnormalize(action.float(), norm_tag)
+
+
 class MolmoRuntime:
     def __init__(self, checkpoint, *, device="cuda:0", num_steps=10,
                  dtype="bfloat16", patch_bf16=False, robot_type="franka"):
@@ -111,6 +130,7 @@ class MolmoRuntime:
             return out
 
         self.model._move_inputs_to_device = move_and_cast
+        _unnormalize_molmo_in_float32(self.model)
 
     def infer(self, request):
         state = np.asarray(request["state"], dtype=np.float32).reshape(-1)
