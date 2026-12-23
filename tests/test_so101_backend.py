@@ -148,9 +148,10 @@ async def test_so101_model_cannot_be_selected_for_other_robots(robot):
 
 
 @pytest.mark.parametrize('mutate,match', [
-    (lambda obs: obs.sensors.pop(), 'left_image'),
+    (lambda obs: obs.sensors.pop(), 'missing camera left_image'),
     (lambda obs: obs.state['joint_position'].CopyFrom(tensor_from_numpy(np.zeros(7, np.float32))), 'joint_position'),
     (lambda obs: obs.state['gripper_position'].CopyFrom(tensor_from_numpy(np.array([np.nan], np.float32))), 'gripper_position'),
+    (lambda obs: setattr(obs.state['joint_position'], 'data', b''), 'invalid observation state joint_position'),
     (lambda obs: setattr(obs, 'instruction', ' '), 'instruction is empty'),
 ])
 async def test_malformed_observation_is_rejected_before_any_request(mutate, match):

@@ -6,6 +6,7 @@ import pytest
 
 from colosseum_policy_server import colosseum_pb2 as pb
 from colosseum_policy_server.local_protocol import encode_control, decode_control
+from colosseum_policy_server.model_adapters.observation import ObservationError
 from colosseum_policy_server.local_runtime import LocalModel, LocalPolicyRuntime, RuntimeConfig, load_backend
 
 
@@ -112,6 +113,14 @@ async def test_inference_failures_are_stable(tmp_path, backend, code):
     ws = Socket([prepare(), observation()])
     await LocalPolicyRuntime(config(tmp_path), backend).handle(ws)
     assert error_code(ws.sent[-1]) == code
+
+
+async def test_unusable_observation_tells_the_client_what_is_wrong(tmp_path):
+    error = ObservationError("observation is missing camera left_image")
+    ws = Socket([prepare(), observation()])
+    await LocalPolicyRuntime(config(tmp_path), Backend(error=error)).handle(ws)
+    sent = pb.Error.FromString(pb.RelayFrame.FromString(ws.sent[-1]).payload)
+    assert (sent.code, sent.message) == ("INVALID_REQUEST", "observation is missing camera left_image")
 
 
 async def test_observation_idle_timeout_is_not_invalid_request(tmp_path, capsys):

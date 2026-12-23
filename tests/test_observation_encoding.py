@@ -4,7 +4,7 @@ import pytest
 cv2 = pytest.importorskip("cv2")  # JPEG/PNG decoding is the optional demo extra
 
 from colosseum_policy_server import colosseum_pb2 as pb
-from colosseum_policy_server.model_adapters.observation import _rgb
+from colosseum_policy_server.model_adapters.observation import ObservationError, _rgb
 
 
 def sensor(encoding, data, width=8, height=6):
@@ -26,8 +26,13 @@ def test_jpeg_and_png_decode_to_the_same_rgb_as_raw():
     sensor(pb.PNG, cv2.imencode(".png", np.zeros((4, 4, 3), np.uint8))[1].tobytes()),  # size mismatch
     sensor(pb.RAW_RGB, b"\0" * 10),
     sensor(pb.IMAGE_ENCODING_UNSPECIFIED, b""),
-    None,
+    sensor(pb.JPEG, b""),
 ])
 def test_invalid_images_are_rejected(image):
     with pytest.raises(ValueError, match="invalid RGB sensor"):
         _rgb(image, "head_image")
+
+
+def test_missing_camera_is_named():
+    with pytest.raises(ObservationError, match="observation is missing camera head_image"):
+        _rgb(None, "head_image")

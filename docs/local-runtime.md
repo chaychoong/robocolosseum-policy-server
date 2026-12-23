@@ -29,6 +29,11 @@ the decoding/validation stage and safe frame metadata, without image bytes or
 credentials. These diagnostics are in the Policy Server output, not necessarily
 the launcher's model-worker log.
 
+An observation the model cannot use, such as a missing camera or a state vector
+of the wrong size, also returns `INVALID_REQUEST` and names the camera or state.
+Other inference errors return `INFERENCE_FAILED`; their details stay in the
+Policy Server output.
+
 ## DROID Model Workers
 
 Install `colosseum-policy-server[droid]` to enable the built-in `droid`

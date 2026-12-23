@@ -5,6 +5,7 @@ All notable changes are listed here. See `VERSIONING.md` for the versioning rule
 ## Unreleased
 
 - MolmoAct2: convert actions to physical units in float32. With bfloat16 weights, joint angles in degrees were rounded to steps of 0.5 above 64 and 1 above 128 (in the checkpoint's joint frame).
+- Local runtime: a missing or invalid camera or state returns `INVALID_REQUEST` naming it, instead of `INFERENCE_FAILED: Local inference failed`.
 
 ## v1.0.1 — 2026-12-17
 

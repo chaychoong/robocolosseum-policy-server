@@ -24,6 +24,7 @@ from . import colosseum_pb2 as pb
 from .local_protocol import decode_control, encode_control
 from .backends import LocalModel, PolicyBackend
 from .backends.base import PolicyStopped
+from .model_adapters.observation import ObservationError
 
 
 def load_backend(name: str, options: Mapping[str, Any]) -> PolicyBackend:
@@ -326,6 +327,10 @@ class LocalPolicyRuntime:
             except asyncio.TimeoutError: await self._error(ws, run_id, "INFERENCE_TIMEOUT", "Local inference exceeded its deadline"); return
             except PolicyStopped as exc:
                 await self._error(ws, run_id, "POLICY_STOPPED", f"Agent requested {exc.reason}; operator scoring is required")
+                return
+            except ObservationError as exc:
+                print(traceback.format_exc(), flush=True)
+                await self._error(ws, run_id, "INVALID_REQUEST", str(exc))
                 return
             except Exception as exc:
                 print(traceback.format_exc(), flush=True)
