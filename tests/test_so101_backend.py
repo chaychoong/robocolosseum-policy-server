@@ -161,6 +161,23 @@ async def test_malformed_observation_is_rejected_before_any_request(mutate, matc
         await SO101VLAAdapter({}).infer(model(endpoint='http://127.0.0.1:1'), obs)
 
 
+@pytest.mark.parametrize('joints,warning', [
+    ([0, -100, 95, 75, -100], None),        # folded rest pose, current frame
+    ([0, 190, 185, 75, -100], 'earlier SO100 frame'),
+    ([0, -1.75, 1.66, 1.31, -1.75], 'radians'),
+])
+async def test_wrong_joint_units_are_logged_once_per_session(worker, caplog, joints, warning):
+    joints = np.array(joints, np.float32)
+    item = model(endpoint=worker(2, np.r_[joints, STATE[5:]] * LEGACY_SIGNS + LEGACY_OFFSETS))
+    obs = observation()
+    obs.state['joint_position'].CopyFrom(tensor_from_numpy(joints))
+    adapter = SO101VLAAdapter({})
+    for _ in range(2):
+        assert (await adapter.infer(item, obs)).shape == (2, 6)
+    assert len(caplog.records) == (warning is not None)
+    assert warning is None or warning in caplog.text
+
+
 def test_sensors_are_configurable_and_must_differ():
     assert SO101VLAAdapter({'external_sensor': 'left_image', 'wrist_sensor': 'right_image'}).wrist_sensor == 'right_image'
     with pytest.raises(ValueError, match='must differ'):

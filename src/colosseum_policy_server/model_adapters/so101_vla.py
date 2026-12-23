@@ -12,6 +12,7 @@ current-frame data needs backend_options.joint_frame: current.
 """
 import asyncio
 import json
+import logging
 from collections.abc import Mapping
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -22,6 +23,7 @@ from .observation import _rgb, _state
 from .franka_vla import _finite_matrix, _nonempty, _positive_float
 from ..numpy_wire import _json_array, _json_decode, _msgpack_default, _msgpack_object
 
+log = logging.getLogger(__name__)
 HTTP_ADAPTERS = frozenset({'molmoact2_so101', 'pi05_so101', 'groot_so101', 'lingbot_so101'})
 ADAPTERS = HTTP_ADAPTERS | {'g05_so101'}
 # Earlier LeRobot SO100/101 frame: model = sign * current + offset (degrees).
@@ -29,6 +31,23 @@ LEGACY_SIGNS = np.array([1, -1, 1, 1, 1, 1], dtype=np.float32)
 LEGACY_OFFSETS = np.array([0, 90, 90, 0, 0, 0], dtype=np.float32)
 JOINT_FRAMES = {'legacy': (LEGACY_SIGNS, LEGACY_OFFSETS),
                 'current': (np.ones(6, np.float32), np.zeros(6, np.float32))}
+
+# Reach of the first four joints in the current frame is at most 110 degrees either way
+# (MuJoCo Menagerie robotstudio_so101); the margin allows for calibration differences.
+CURRENT_FRAME_LIMIT = 130
+
+
+def _joint_unit_problem(joints):
+    """Why these five joint values do not look like degrees in the current frame, or None.
+
+    A heuristic: a legacy-frame pose within the limit is not recognized, and an arm held
+    within 3 degrees of zero on every joint looks like radians.
+    """
+    if np.any(np.abs(joints[:4]) > CURRENT_FRAME_LIMIT):
+        return "look like LeRobot's earlier SO100 frame"
+    if np.all(np.abs(joints) <= np.pi):
+        return 'look like radians'
+    return None
 
 
 class SO101VLAAdapter:
@@ -40,6 +59,7 @@ class SO101VLAAdapter:
         self.wrist_sensor = _nonempty(options.get('wrist_sensor', 'left_image'), 'wrist_sensor')
         if self.external_sensor == self.wrist_sensor:
             raise ValueError('external_sensor and wrist_sensor must differ')
+        self._units_checked = False
         self.timeout = _positive_float(options.get('http_timeout_seconds', 30), 'http_timeout_seconds')
 
     def validate(self, model):
@@ -69,7 +89,14 @@ class SO101VLAAdapter:
         external = _rgb(images.get(self.external_sensor), self.external_sensor)
         wrist = _rgb(images.get(self.wrist_sensor), self.wrist_sensor)
         signs, offsets = JOINT_FRAMES[model.backend_options.get('joint_frame', 'legacy')]
-        state = signs * np.r_[_state(observation, 'joint_position', (5,)),
+        joints = _state(observation, 'joint_position', (5,))
+        if not self._units_checked:
+            self._units_checked = True
+            problem = _joint_unit_problem(joints)
+            if problem:
+                log.warning('SO101 joint_position %s %s; expected degrees in LeRobot\'s current frame. '
+                            'Actions may command a large jump.', [float(f'{joint:.2f}') for joint in joints], problem)
+        state = signs * np.r_[joints,
                               _state(observation, 'gripper_position', (1,))] + offsets
         if model.backend_options['adapter'] == 'g05_so101':
             actions = await self._g05(model, observation.instruction, external, wrist, state)
